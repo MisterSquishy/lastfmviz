@@ -1,7 +1,7 @@
 {
   "name": "lastfmviz",
   "scripts": {
-    "deploy": "surge . --domain adjoining-leaf.surge.sh"
+    "deploy": "surge . --domain lastfm.pdavids.website"
   },
   "devDependencies": {
     "surge": "0.24.6"

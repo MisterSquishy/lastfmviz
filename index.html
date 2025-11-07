@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Last.fm Top Albums</title>
+    <title>Last.fm Stats</title>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
       body {
@@ -12,6 +12,22 @@
       }
       #controls {
         margin-bottom: 20px;
+      }
+      #tabs {
+        display: flex;
+        justify-content: center;
+        margin-bottom: 20px;
+      }
+      .tab {
+        padding: 10px 20px;
+        cursor: pointer;
+        border: 1px solid #ccc;
+        border-bottom: none;
+        background: #f4f4f4;
+      }
+      .tab.active {
+        background: #fff;
+        font-weight: bold;
       }
       #chartContainer {
         width: 80%;
@@ -34,23 +50,34 @@
     </style>
   </head>
   <body>
-    <h1>Last.fm Top Albums</h1>
+    <h1>Last.fm Top Stats</h1>
 
     <div id="controls">
-      <label for="username">Last.fm Username:</label>
-      <input type="text" id="username" placeholder="Enter username" />
+      <label>Username:</label>
+      <input
+        type="text"
+        id="username"
+        placeholder="Enter username"
+        value="pdavids"
+      />
 
-      <label for="timeframe">Timeframe:</label>
+      <label>Timeframe:</label>
       <select id="timeframe">
-        <option value="7day">Last 7 Days</option>
-        <option value="1month">Last Month</option>
-        <option value="3month">Last 3 Months</option>
-        <option value="6month">Last 6 Months</option>
-        <option value="12month">Last Year</option>
+        <option value="7day">7 Days</option>
+        <option value="1month">1 Month</option>
+        <option value="3month">3 Months</option>
+        <option value="6month">6 Months</option>
+        <option value="12month">12 Months</option>
         <option value="overall">Overall</option>
       </select>
 
-      <button onclick="fetchTopAlbums()">Fetch Data</button>
+      <button onclick="fetchData()">Fetch</button>
+    </div>
+
+    <div id="tabs">
+      <div class="tab active" data-type="album">Albums</div>
+      <div class="tab" data-type="track">Tracks</div>
+      <div class="tab" data-type="artist">Artists</div>
     </div>
 
     <div id="chartContainer">
@@ -59,9 +86,9 @@
 
     <table>
       <thead>
-        <tr>
+        <tr id="tableHead">
           <th>Rank</th>
-          <th>Album</th>
+          <th>Name</th>
           <th>Artist</th>
           <th>Play Count</th>
         </tr>
@@ -71,48 +98,60 @@
 
     <script>
       const API_KEY = "040e98cb30726631075249798273b656";
+      let currentType = "album";
 
-      async function fetchTopAlbums() {
+      document.querySelectorAll(".tab").forEach((tab) => {
+        tab.addEventListener("click", () => {
+          document
+            .querySelectorAll(".tab")
+            .forEach((t) => t.classList.remove("active"));
+          tab.classList.add("active");
+          currentType = tab.dataset.type;
+          fetchData();
+        });
+      });
+
+      async function fetchData() {
         const username = document.getElementById("username").value;
         const timeframe = document.getElementById("timeframe").value;
+        if (!username) return alert("Please enter a username.");
 
-        if (!username) {
-          alert("Please enter a username.");
-          return;
-        }
-
-        const url = `https://ws.audioscrobbler.com/2.0/?method=user.gettopalbums&user=${username}&period=${timeframe}&api_key=${API_KEY}&format=json`;
+        const methodMap = {
+          album: "user.gettopalbums",
+          track: "user.gettoptracks",
+          artist: "user.gettopartists",
+        };
+        const url = `https://ws.audioscrobbler.com/2.0/?method=${methodMap[currentType]}&user=${username}&period=${timeframe}&api_key=${API_KEY}&format=json`;
 
         try {
-          const response = await fetch(url);
-          if (!response.ok) {
-            throw new Error("Network response was not ok");
-          }
+          const res = await fetch(url);
+          const data = await res.json();
+          if (data.error) throw new Error(data.message);
 
-          const data = await response.json();
-          if (data.error) {
-            throw new Error(data.message);
-          }
+          const listKey = {
+            album: "topalbums",
+            track: "toptracks",
+            artist: "topartists",
+          }[currentType];
 
-          const albums = data.topalbums.album;
-          updateChart(albums);
-          updateTable(albums);
-        } catch (error) {
-          alert(`Error fetching data: ${error.message}`);
+          const items = data[listKey][currentType];
+          updateChart(items);
+          updateTable(items);
+        } catch (err) {
+          alert("Error: " + err.message);
         }
       }
 
-      function updateChart(albums) {
+      function updateChart(items) {
         const ctx = document.getElementById("chart").getContext("2d");
+        const labels = items.map((i) => {
+          if (currentType === "artist") return i.name;
+          if (currentType === "track") return `${i.artist.name} - ${i.name}`;
+          return `${i.artist.name} - ${i.name}`;
+        });
+        const counts = items.map((i) => parseInt(i.playcount));
 
-        const labels = albums.map(
-          (album) => `${album.artist.name} - ${album.name}`
-        );
-        const playCounts = albums.map((album) => parseInt(album.playcount));
-
-        if (window.chartInstance) {
-          window.chartInstance.destroy();
-        }
+        if (window.chartInstance) window.chartInstance.destroy();
 
         window.chartInstance = new Chart(ctx, {
           type: "bar",
@@ -121,38 +160,38 @@
             datasets: [
               {
                 label: "Play Count",
-                data: playCounts,
-                backgroundColor: "rgba(75, 192, 192, 0.2)",
-                borderColor: "rgba(75, 192, 192, 1)",
+                data: counts,
+                backgroundColor: "rgba(75,192,192,0.2)",
+                borderColor: "rgba(75,192,192,1)",
                 borderWidth: 1,
               },
             ],
           },
-          options: {
-            scales: {
-              y: {
-                beginAtZero: true,
-              },
-            },
-          },
+          options: { scales: { y: { beginAtZero: true } } },
         });
       }
 
-      function updateTable(albums) {
-        const tableBody = document.getElementById("tableBody");
-        tableBody.innerHTML = "";
+      function updateTable(items) {
+        const tableHead = document.getElementById("tableHead");
+        const body = document.getElementById("tableBody");
+        body.innerHTML = "";
 
-        albums.forEach((album, index) => {
+        if (currentType === "artist")
+          tableHead.innerHTML =
+            "<th>Rank</th><th>Artist</th><th>Play Count</th>";
+        else
+          tableHead.innerHTML =
+            "<th>Rank</th><th>Name</th><th>Artist</th><th>Play Count</th>";
+
+        items.forEach((i, idx) => {
           const row = document.createElement("tr");
-
-          row.innerHTML = `
-                    <td>${index + 1}</td>
-                    <td>${album.name}</td>
-                    <td>${album.artist.name}</td>
-                    <td>${album.playcount}</td>
-                `;
-
-          tableBody.appendChild(row);
+          row.innerHTML =
+            currentType === "artist"
+              ? `<td>${idx + 1}</td><td>${i.name}</td><td>${i.playcount}</td>`
+              : `<td>${idx + 1}</td><td>${i.name}</td><td>${
+                  i.artist.name
+                }</td><td>${i.playcount}</td>`;
+          body.appendChild(row);
         });
       }
     </script>
