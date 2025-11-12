@@ -54,12 +54,7 @@
 
     <div id="controls">
       <label>Username:</label>
-      <input
-        type="text"
-        id="username"
-        placeholder="Enter username"
-        value="pdavids"
-      />
+      <input type="text" id="username" placeholder="Enter username" />
 
       <label>Timeframe:</label>
       <select id="timeframe">
@@ -78,6 +73,7 @@
       <div class="tab active" data-type="album">Albums</div>
       <div class="tab" data-type="track">Tracks</div>
       <div class="tab" data-type="artist">Artists</div>
+      <div class="tab" data-type="genre">Genres</div>
     </div>
 
     <div id="chartContainer">
@@ -116,6 +112,8 @@
         const timeframe = document.getElementById("timeframe").value;
         if (!username) return alert("Please enter a username.");
 
+        if (currentType === "genre") return fetchGenres(username, timeframe);
+
         const methodMap = {
           album: "user.gettopalbums",
           track: "user.gettoptracks",
@@ -142,13 +140,87 @@
         }
       }
 
+      async function fetchGenres(username, timeframe) {
+        try {
+          const url = `https://ws.audioscrobbler.com/2.0/?method=user.gettopartists&user=${username}&period=${timeframe}&api_key=${API_KEY}&format=json`;
+          const res = await fetch(url);
+          const data = await res.json();
+          const artists = data.topartists.artist.slice(0, 20); // limit to 20 for speed
+
+          const genreCounts = {};
+
+          for (const artist of artists) {
+            const tagUrl = `https://ws.audioscrobbler.com/2.0/?method=artist.gettoptags&artist=${encodeURIComponent(
+              artist.name
+            )}&api_key=${API_KEY}&format=json`;
+            const tagRes = await fetch(tagUrl);
+            const tagData = await tagRes.json();
+
+            const tags = tagData.toptags?.tag?.slice(0, 3) || [];
+            for (const tag of tags) {
+              const weight = parseInt(artist.playcount);
+              genreCounts[tag.name] = (genreCounts[tag.name] || 0) + weight;
+            }
+            await new Promise((r) => setTimeout(r, 200)); // polite delay
+          }
+
+          const sorted = Object.entries(genreCounts)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 15)
+            .map(([name, count]) => ({ name, playcount: count }));
+
+          updateGenreChart(sorted);
+          updateGenreTable(sorted);
+        } catch (e) {
+          alert("Error fetching genres: " + e.message);
+        }
+      }
+
+      function updateGenreChart(genres) {
+        const ctx = document.getElementById("chart").getContext("2d");
+        const labels = genres.map((g) => g.name);
+        const counts = genres.map((g) => g.playcount);
+        if (window.chartInstance) window.chartInstance.destroy();
+
+        window.chartInstance = new Chart(ctx, {
+          type: "bar",
+          data: {
+            labels,
+            datasets: [
+              {
+                label: "Weighted Genre Count",
+                data: counts,
+                backgroundColor: "rgba(153,102,255,0.2)",
+                borderColor: "rgba(153,102,255,1)",
+                borderWidth: 1,
+              },
+            ],
+          },
+          options: { scales: { y: { beginAtZero: true } } },
+        });
+      }
+
+      function updateGenreTable(genres) {
+        const tableHead = document.getElementById("tableHead");
+        const body = document.getElementById("tableBody");
+        body.innerHTML = "";
+        tableHead.innerHTML =
+          "<th>Rank</th><th>Genre</th><th>Weighted Count</th>";
+
+        genres.forEach((g, i) => {
+          const row = document.createElement("tr");
+          row.innerHTML = `<td>${i + 1}</td><td>${g.name}</td><td>${
+            g.playcount
+          }</td>`;
+          body.appendChild(row);
+        });
+      }
+
       function updateChart(items) {
         const ctx = document.getElementById("chart").getContext("2d");
-        const labels = items.map((i) => {
-          if (currentType === "artist") return i.name;
-          if (currentType === "track") return `${i.artist.name} - ${i.name}`;
-          return `${i.artist.name} - ${i.name}`;
-        });
+        const labels = items.map((i) =>
+          currentType === "artist" ? i.name : `${i.artist.name} - ${i.name}`
+        );
         const counts = items.map((i) => parseInt(i.playcount));
 
         if (window.chartInstance) window.chartInstance.destroy();
