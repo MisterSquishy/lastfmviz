@@ -74,6 +74,7 @@
       <div class="tab" data-type="track">Tracks</div>
       <div class="tab" data-type="artist">Artists</div>
       <div class="tab" data-type="genre">Genres</div>
+      <div class="tab" data-type="knowledge">Knowledge</div>
     </div>
 
     <div id="chartContainer">
@@ -113,6 +114,7 @@
         if (!username) return alert("Please enter a username.");
 
         if (currentType === "genre") return fetchGenres(username, timeframe);
+        if (currentType === "knowledge") return fetchKnowledge(username, timeframe);
 
         const methodMap = {
           album: "user.gettopalbums",
@@ -264,6 +266,111 @@
                   i.artist.name
                 }</td><td>${i.playcount}</td>`;
           body.appendChild(row);
+        });
+      }
+
+      async function fetchKnowledge(username, timeframe) {
+        const friends = await fetchFriends(username);
+
+        const users = [...friends, { name: username }];
+
+        const promises = users.map(async (user, index) => {
+          await new Promise((resolve) => setTimeout(resolve, index * 50)); // we are being polite?
+          const count = await fetchKnowledgeForUser(user.name, timeframe);
+          return { name: user.name, count: count };
+        });
+
+        const playcounts = await Promise.all(promises);
+
+        updateKnowledgeChart(playcounts);
+      }
+
+      async function fetchFriends(username) {
+        const url = `https://ws.audioscrobbler.com/2.0/?method=user.getFriends&user=${username}&api_key=${API_KEY}&format=json&limit=50`;
+
+        try {
+          const res = await fetch(url);
+          const data = await res.json();
+          if (data.error) throw new Error(data.message);
+
+          return data.friends?.user || [];
+        } catch (err) {
+          alert("Error: " + err.message);
+          return [];
+        }
+      }
+
+      async function fetchKnowledgeForUser(username, timeframe) {
+        try {
+          const url = `https://ws.audioscrobbler.com/2.0/?method=user.gettopartists&user=${username}&period=${timeframe}&api_key=${API_KEY}&format=json&limit=100`;
+          const res = await fetch(url);
+          const data = await res.json();
+
+          if (data.error) throw new Error(data.message);
+
+          let artists = data.topartists.artist || [];
+          if (!Array.isArray(artists)) {
+            artists = [artists];
+          }
+
+          const knower = artists.find(
+            (a) => a.name && a.name.toLowerCase() === "knower",
+          );
+
+          return knower ? parseInt(knower.playcount) : 0;
+        } catch (err) {
+          // don't spam error popups
+          console.warn(`Failed to fetch for ${username}: ${err.message}`);
+          return 0;
+        }
+      }
+
+      function updateKnowledgeChart(playcounts) {
+        // no table
+        document.getElementById("tableHead").innerHTML = "";
+        document.getElementById("tableBody").innerHTML = "";
+
+        if (window.chartInstance) window.chartInstance.destroy();
+        let entries = [...playcounts];
+
+        entries.sort((a, b) => b.count - a.count);
+
+        const chartEntries = entries.slice(0, 15);
+
+        const labels = chartEntries.map((e) => e.name);
+        const data = chartEntries.map((e) => e.count);
+
+        const ctx = document.getElementById("chart").getContext("2d");
+        if (window.chartInstance) window.chartInstance.destroy();
+
+        window.chartInstance = new Chart(ctx, {
+          type: "bar",
+          data: {
+            labels,
+            datasets: [
+              {
+                label: "Knowledge",
+                data,
+                backgroundColor: "rgba(255, 99, 132, 0.5)",
+                borderColor: "rgba(255, 99, 132, 1)",
+                borderWidth: 1,
+              },
+            ],
+          },
+          options: {
+            indexAxis: "y",
+            scales: {
+              x: {
+                beginAtZero: true,
+              },
+            },
+            plugins: {
+              title: {
+                display: true,
+                text: "Knowers",
+              },
+            },
+          },
         });
       }
     </script>
